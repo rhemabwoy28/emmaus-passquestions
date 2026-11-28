@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """Build the Emmaus static replica from a shared template + local BECE inventory."""
 from __future__ import annotations
-import json, os, re, shutil, sys
+import json, os, re, sys
 from pathlib import Path
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = (ROOT / "templates/base.html").read_text()
 DATA = ROOT / "assets/data/papers.json"
-ARCHIVE = Path("/root/jobsearch/bece_archive")
-EXTRA = [Path("/root/jobsearch/bece2024"), Path("/root/jobsearch/bece2025")]
 
 YEARS = list(range(1990, 2027))
 SUBJECTS = [
@@ -449,18 +447,6 @@ def build() -> None:
     render("404.html", "Page not found", simple("Page not found", '''
 <p class="lead">We couldn’t find that page. You can still browse subjects or search for a question.</p>
 <div class="card-actions"><a class="btn btn-primary btn-sm" href="index.html">Go home</a><a class="btn btn-quiet btn-sm" href="bece/index.html">Browse BECE papers</a><a class="btn btn-quiet btn-sm" href="search.html">Search</a></div>'''))
-
-    # Local PDFs: one merged archive plus verified 2024/2025 papers.
-    pdfdir = ROOT / "papers"
-    pdfdir.mkdir(exist_ok=True)
-    merged = ARCHIVE / "BECE_Mathematics_1990-2026_MERGED.pdf"
-    if merged.exists() and not (pdfdir / merged.name).exists():
-        shutil.copy2(merged, pdfdir / merged.name)
-    for base in EXTRA:
-        for p in base.glob("*.pdf"):
-            dest = pdfdir / p.name
-            if not dest.exists():
-                shutil.copy2(p, dest)
 
     pages = list(ROOT.rglob("*.html"))
     print(f"papers.json: {len(data['years'])} years, {len(data['topics'])} topics")
