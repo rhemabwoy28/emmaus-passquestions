@@ -82,3 +82,22 @@ test('dailyQuestion moves to the next question the next day', () => {
   const tomorrow = core.dailyQuestion(bank, new Date('2026-11-27T01:00:00Z'));
   assert.notEqual(tomorrow.id, today.id);
 });
+
+test('exact question links bypass set order and retain one result', () => {
+  assert.deepEqual(core.selectQuestions(bank, { questionId: 'q4', limit: 1 }).map(q => q.id), ['q4']);
+  assert.deepEqual(core.selectQuestions(bank, { questionId: 'unknown' }), []);
+});
+
+test('questions withheld for review never appear in practice or the daily question', () => {
+  const withheld = { ...bank[0], needsReview: 'Required figure missing' };
+  assert.deepEqual(core.selectQuestions([withheld, bank[1]], { questionId: withheld.id }), []);
+  assert.equal(core.dailyQuestion([withheld, bank[1]], new Date('2026-11-26T00:00:00Z')).id, 'q2');
+});
+
+test('grading accepts an identical option without ignoring meaningful letter case', () => {
+  const q = { ...bank[0], options: ['Paris', 'paris', ' Paris ', 'Accra'], answerIndex: 0 };
+  assert.equal(core.scoreAnswer(q, 2), true);
+  assert.equal(core.scoreAnswer(q, 1), false);
+  assert.equal(core.scoreAnswer(q, -1), false);
+  assert.equal(core.gradeAttempt([q], {q1: 2}).percentage, 100);
+});

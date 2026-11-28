@@ -1,4 +1,4 @@
-/* Emmaus static replica — vanilla interactions, no network calls. */
+/* Emmaus revision workbook · browser-only interactions. */
 (() => {
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -12,7 +12,7 @@
     btn.setAttribute('aria-pressed', String(dark));
     btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
     const label = $('[data-theme-label]', btn);
-    if (label) label.textContent = dark ? 'Light' : 'Dark';
+    if (label) label.textContent = dark ? 'Light mode' : 'Dark mode';
   };
   document.addEventListener('DOMContentLoaded', () => {
     syncThemeButton();
@@ -30,6 +30,10 @@
     toggle?.addEventListener('click', () => {
       const open = menu.classList.toggle('open');
       toggle.setAttribute('aria-expanded', String(open));
+      toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    });
+    menu?.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { toggle.click(); toggle.focus(); }
     });
     $$('[data-mobile-nav] a').forEach(a => a.addEventListener('click', () => {
       menu.classList.remove('open');
@@ -42,22 +46,28 @@
     const quiz = $('[data-quiz]');
     if (!quiz) return;
     /* Question of the day rotates from the bank, keyed to the UTC date. */
-    if (quiz.hasAttribute('data-qotd') && window.QUESTION_BANK && QuizCore.dailyQuestion) {
+    if (quiz.hasAttribute('data-qotd') && window.QUESTION_BANK && window.QuizCore?.dailyQuestion) {
       const q = QuizCore.dailyQuestion(QUESTION_BANK);
       if (q) {
         const text = $('.q-text', quiz);
         if (text) text.textContent = q.prompt;
         const optionsBox = $('.options', quiz);
         if (optionsBox) optionsBox.innerHTML = q.options.map((option, i) =>
-          `<button class="option" type="button" data-correct="${i === q.answerIndex}">`
+          `<button class="option" type="button" data-correct="${QuizCore.scoreAnswer(q, i)}">`
           + `<span class="letter">${'ABCD'[i]}</span><span>${esc(option)}</span></button>`).join('');
         const explanation = $('[data-explanation]', quiz);
         if (explanation) explanation.innerHTML = `<strong>Explanation:</strong> ${esc(q.explanation)}`;
         const meta = $('.q-head .muted', quiz);
         if (meta) meta.textContent = `${q.subject.replace(/-/g, ' ')} · ${q.year} · new question daily`;
+        const practise = $('[data-qotd-practice]', quiz);
+        if (practise) {
+          practise.href = 'practice.html?' + new URLSearchParams({ subject: q.subject, year: q.year, paper: q.paper });
+          practise.textContent = 'Practise this set';
+        }
         delete quiz.dataset.done;
       }
     }
+    if (!$('[data-correct]', quiz)) $('.q-text', quiz).textContent = 'Today’s question could not load. Try reloading the page.';
     const options = $$('[data-correct]', quiz);
     const verdict = $('[data-verdict]', quiz);
     const explanation = $('[data-explanation]', quiz);
@@ -77,71 +87,101 @@
       if (verdict) {
         verdict.textContent = right ? 'Correct — well done.' : "Not quite. Check the explanation.";
         verdict.classList.remove('hidden');
-        quiz.setAttribute('aria-live', 'polite');
+        verdict.classList.add(right ? 'correct' : 'wrong');
+        verdict.tabIndex = -1;
+        verdict.focus();
       }
       explanation?.classList.remove('hidden');
       gate?.classList.remove('hidden');
     }));
   });
 
-  /* Level tabs (visual only in the static build). */
-  document.addEventListener('DOMContentLoaded', () => {
-    const tabs = $$('[data-tab]');
-    if (!tabs.length) return;
-    const select = name => {
-      tabs.forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
-      $$('[data-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== name));
-    };
-    tabs.forEach(t => t.addEventListener('click', () => select(t.dataset.tab)));
-  });
-
-  /* Marquee pause/play */
-  document.addEventListener('DOMContentLoaded', () => {
-    const band = $('[data-marquee]');
-    const btn = $('[data-marquee-toggle]');
-    btn?.addEventListener('click', () => {
-      const paused = band.classList.toggle('paused');
-      btn.textContent = paused ? 'Play' : 'Pause';
-      btn.setAttribute('aria-pressed', String(paused));
-    });
-  });
-
-  /* Local search across generated paper/topic links. */
+  /* Local search. The question bank is reused instead of embedding a second copy in the HTML. */
   document.addEventListener('DOMContentLoaded', () => {
     const form = $('[data-search-form]');
     if (!form) return;
     const input = $('[data-search-input]', form);
     const results = $('[data-search-results]');
-    const render = () => {
-      const q = (input?.value || '').trim().toLowerCase();
-      if (!results) return;
-      if (!q) { results.innerHTML = '<p class="muted">Type a year, topic or paper to search.</p>'; return; }
-      const links = $$('[data-searchable]');
-      const hits = links.filter(a => (a.dataset.searchable || a.textContent || '').toLowerCase().includes(q));
-      results.innerHTML = hits.length
-        ? `<ul class="list">${hits.slice(0, 30).map(a => `<li><a href="${a.getAttribute('href')}">${a.textContent.trim()}</a><span class="muted small">${a.dataset.kind || ''}</span></li>`).join('')}</ul>`
-        : '<p class="muted">No matches in this offline demo.</p>';
-    };
+    if (!input || !results) return;
+    const clean = value => String(value).normalize('NFC').toLowerCase();
+    const records = $$('[data-searchable]').map(a => ({
+      href: a.getAttribute('href'), label: a.textContent.trim(), kind: a.dataset.kind,
+      text: clean(a.dataset.searchable || a.textContent),
+    }));
+    const questionRecords = (window.QUESTION_BANK || []).filter(q => !q.needsReview).map(q => {
+      const subject = q.subject.replace(/-/g, ' ');
+      const topic = q.topic.replace(/-/g, ' ');
+      return {
+        href: `practice.html?question=${encodeURIComponent(q.id)}`,
+        label: `${subject} · ${q.year} · ${q.prompt}`, kind: 'practice question',
+        text: clean([subject, topic, q.year, q.prompt, ...q.options].join(' ')),
+      };
+    });
+    const index = records.concat(questionRecords);
+    let visible = 30;
+    function render() {
+      const query = clean(input.value.trim());
+      if (!query) {
+        results.innerHTML = '<div class="empty-state"><h2>What are you looking for?</h2><p>Search above or pick an example.</p></div>';
+        return;
+      }
+      const words = query.split(/\s+/);
+      const hits = index.filter(entry => words.every(word => entry.text.includes(word)));
+      const page = hits.slice(0, visible);
+      results.innerHTML = `<p class="muted" role="status">${hits.length} result${hits.length === 1 ? '' : 's'}${hits.length > page.length ? ` · showing ${page.length}` : ''}.</p>`;
+      if (!hits.length) {
+        results.insertAdjacentHTML('beforeend', '<div class="empty-state"><h2>No matches yet</h2><p>Try fewer words, check the spelling, or <a href="bece/index.html">browse subjects</a>.</p></div>');
+        return;
+      }
+      const list = document.createElement('ul');
+      list.className = 'search-results-list';
+      for (const entry of page) {
+        const item = document.createElement('li');
+        const link = document.createElement('a');
+        link.href = entry.href;
+        link.className = 'search-result';
+        const kind = document.createElement('span');
+        kind.className = 'eyebrow';
+        kind.textContent = entry.kind;
+        const title = document.createElement('strong');
+        title.textContent = entry.label;
+        link.append(kind, title);
+        item.append(link);
+        list.append(item);
+      }
+      results.append(list);
+      if (hits.length > page.length) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'btn btn-quiet btn-sm';
+        more.textContent = 'Show more results';
+        more.addEventListener('click', () => {
+          const previousCount = page.length;
+          visible += 30;
+          render();
+          $$('.search-result', results)[previousCount]?.focus();
+        });
+        results.append(more);
+      }
+    }
     const qParam = new URLSearchParams(location.search).get('q');
-    if (qParam && input) input.value = qParam;
-    form.addEventListener('submit', e => { e.preventDefault(); render(); });
-    input?.addEventListener('input', render);
+    if (qParam) input.value = qParam;
+    const reset = () => { visible = 30; render(); };
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const query = input.value.trim();
+      const url = new URL(location.href);
+      if (query) url.searchParams.set('q', query);
+      else url.searchParams.delete('q');
+      history.replaceState(null, '', url);
+      reset();
+      results.focus();
+    });
+    input.addEventListener('input', reset);
     render();
   });
 
-  /* Sign-in form is deliberately inert in the static build. */
-  document.addEventListener('DOMContentLoaded', () => {
-    const form = $('[data-demo-form]');
-    form?.addEventListener('submit', e => {
-      e.preventDefault();
-      const toast = document.createElement('div');
-      toast.className = 'toast';
-      toast.textContent = 'Accounts are not enabled in this static demo.';
-      document.body.appendChild(toast);
-      setTimeout(() => toast.remove(), 2600);
-    });
-  });
-  /* Leaderboard: surface scores this device actually saved, alongside the demo rows. */
+  /* My progress: only scores saved by this browser. */
   document.addEventListener('DOMContentLoaded', () => {
     const box = $('[data-local-bests]');
     if (!box) return;
@@ -172,55 +212,75 @@
   /* Practice runner: filter, answer, explain, score, retry. */
   document.addEventListener('DOMContentLoaded', () => {
     const runner = $('[data-quiz-runner]');
-    if (!runner || !window.QuizCore || !window.QUESTION_BANK) return;
+    if (!runner) return;
+    if (!window.QuizCore || !window.QUESTION_BANK) {
+      runner.innerHTML = '<p class="notice" role="status">The question bank could not load. Reload this page and try again.</p>';
+      return;
+    }
     const form = $('[data-practice-controls]');
     const subjectSel = $('[data-practice-subject]');
     const yearSel = $('[data-practice-year]');
     const paperSel = $('[data-practice-paper]');
     const topicSel = $('[data-practice-topic]');
     const countSel = $('[data-practice-count]');
-    const params = new URLSearchParams(location.search);
-    if (params.get('subject') && subjectSel) subjectSel.value = params.get('subject');
-    function syncTopics() {
-      if (!topicSel) return;
-      const subject = subjectSel?.value || '';
-      Array.from(topicSel.options).forEach(opt => {
-        if (!opt.value) return;
-        const show = !subject || opt.dataset.subject === subject;
-        opt.hidden = !show;
-        opt.disabled = !show;
-      });
-      const chosen = topicSel.value;
-      const chosenOpt = topicSel.querySelector(`option[value="${chosen}"]`);
-      if (chosen && (!chosenOpt || chosenOpt.disabled)) topicSel.value = '';
+    const settings = $('[data-practice-settings]');
+    const summary = $('[data-set-summary]');
+    const countStatus = $('[data-practice-count-status]');
+    const startButton = $('button[type=submit]', form);
+    const selectLabel = element => element.selectedOptions[0]?.textContent || '';
+    function showSetLabel() {
+      summary.textContent = [subjectSel.value && selectLabel(subjectSel), topicSel.value && selectLabel(topicSel), yearSel.value]
+        .filter(Boolean).join(' · ') || 'Mixed practice';
     }
-    syncTopics();
-    if (params.get('year')) yearSel.value = params.get('year');
-    if (params.get('paper') && paperSel) paperSel.value = params.get('paper');
-    if (params.get('topic') && topicSel) topicSel.value = params.get('topic');
-    subjectSel?.addEventListener('change', syncTopics);
+    const params = new URLSearchParams(location.search);
+    const controls = { subject: subjectSel, year: yearSel, paper: paperSel, topic: topicSel };
+    const filters = () => Object.fromEntries(Object.entries(controls).map(([key, element]) => [key, element.value]));
+    function syncFilters() {
+      const selected = filters();
+      showSetLabel();
+      const count = QuizCore.selectQuestions(QUESTION_BANK, selected).length;
+      countStatus.textContent = count ? `${count.toLocaleString()} matching question${count === 1 ? '' : 's'}` : 'No matching questions. Try changing a filter.';
+      startButton.disabled = count === 0;
+      for (const [key, element] of Object.entries(controls)) {
+        const matches = QuizCore.selectQuestions(QUESTION_BANK, { ...selected, [key]: '' });
+        const possible = new Set(matches.map(q => String(q[key])));
+        for (const option of element.options) {
+          const available = !option.value || possible.has(option.value) || option.selected;
+          option.disabled = !available;
+          option.hidden = !available;
+        }
+      }
+    }
+    const questionId = params.get('question');
+    const linkedQuestion = questionId ? QuizCore.selectQuestions(QUESTION_BANK, { questionId })[0] : null;
+    const invalidParams = [];
+    for (const [key, element] of Object.entries(controls)) {
+      const value = linkedQuestion ? String(linkedQuestion[key]) : (params.get(key) || '');
+      if (value && !Array.from(element.options).some(opt => opt.value === value)) invalidParams.push(key);
+      else element.value = value;
+      element.addEventListener('change', syncFilters);
+    }
+    syncFilters();
     let state = null;
 
-    const filters = () => ({
-      subject: subjectSel?.value || '',
-      year: yearSel.value,
-      paper: paperSel?.value || '',
-      topic: topicSel?.value || '',
-      limit: Number(countSel.value) || 0,
-    });
-
-    function start() {
-      const questions = QuizCore.selectQuestions(QUESTION_BANK, filters());
+    function start({ exact = '', focus = false } = {}) {
+      const chosen = { ...filters(), limit: Number(countSel.value) || 0 };
+      const questions = QuizCore.selectQuestions(QUESTION_BANK, exact ? { questionId: exact } : chosen);
       if (!questions.length) {
-        runner.innerHTML = '<p class="muted">No questions match those filters. Try another year or topic.</p>';
+        runner.innerHTML = '<p class="notice" role="status">No questions match those filters. Change a filter and try again.</p>';
         state = null;
         return;
       }
-      state = { questions, index: 0, answers: {}, locked: false };
-      render();
+      state = { questions, filters: chosen, exact, index: 0, answers: Object.create(null), locked: false };
+      settings.open = false;
+      render(focus);
     }
 
-    function render() {
+    function selectText(filter, value) {
+      return Array.from(controls[filter].options).find(option => option.value === String(value))?.textContent || value;
+    }
+
+    function render(focus = false) {
       if (state.index >= state.questions.length) return finish();
       const q = state.questions[state.index];
       const pct = Math.round((state.index / state.questions.length) * 100);
@@ -229,70 +289,111 @@
       ).join('');
       runner.innerHTML = `
 <div class="quiz-shell" data-quiz-shell>
-  <div class="quiz-topline"><span>Question ${state.index + 1} of ${state.questions.length}</span><span>${esc((q.subject || '').replace(/-/g, ' '))} · ${esc(q.year)} · ${esc(q.topic.replace(/-/g, ' '))}</span></div>
-  <div class="progress"><span style="width:${pct}%"></span></div>
-  <div class="quiz-question">${esc(q.prompt)}</div>
+  <div class="quiz-topline"><strong>Question ${state.index + 1} of ${state.questions.length}</strong><span>${esc(selectText('subject', q.subject))} · ${esc(q.year)}</span></div>
+  <div class="progress" role="progressbar" aria-label="Quiz progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>
+  <h1 class="quiz-question" tabindex="-1">${esc(q.prompt)}</h1>
+  <p class="small option-instruction">${esc(selectText('topic', q.topic))} · Choose one answer.</p>
   <div class="options">${opts}</div>
   <div class="verdict hidden" data-practice-verdict></div>
   <div class="explanation hidden" data-practice-explanation></div>
-  <button class="btn btn-primary btn-sm quiz-next hidden" type="button" data-practice-next>Next question →</button>
+  <button class="btn btn-primary btn-sm quiz-next hidden" type="button" data-practice-next>${state.index + 1 === state.questions.length ? 'See results' : 'Next question →'}</button>
 </div>`;
+      if (focus) $('.quiz-question', runner).focus();
     }
 
     function choose(i) {
-      if (!state || state.locked) return;
+      if (!state || state.locked || state.index >= state.questions.length) return;
       state.locked = true;
       const q = state.questions[state.index];
       const right = QuizCore.scoreAnswer(q, i);
       state.answers[q.id] = i;
+      const completed = Math.round(((state.index + 1) / state.questions.length) * 100);
+      const progress = $('.progress', runner);
+      progress.setAttribute('aria-valuenow', completed);
+      $('span', progress).style.width = `${completed}%`;
       runner.querySelectorAll('[data-practice-option]').forEach(btn => {
         const n = Number(btn.dataset.practiceOption);
         btn.disabled = true;
-        btn.classList.toggle('correct', n === q.answerIndex);
+        btn.classList.toggle('correct', QuizCore.scoreAnswer(q, n));
         btn.classList.toggle('wrong', !right && n === i);
-        btn.classList.toggle('dim', n !== q.answerIndex && n !== i);
+        btn.classList.toggle('dim', !QuizCore.scoreAnswer(q, n) && n !== i);
+        if (n === i || QuizCore.scoreAnswer(q, n)) {
+          const marker = document.createElement('span');
+          marker.className = 'answer-marker';
+          marker.textContent = n === i ? (right ? '✓ You chose' : '× You chose') : '✓ Correct';
+          btn.append(marker);
+        }
       });
       const verdict = $('[data-practice-verdict]', runner);
-      verdict.textContent = right ? 'Correct — well done.' : 'Not quite — check the explanation below.';
+      verdict.textContent = right ? 'Correct. Well done!' : 'Not quite. Check the correct answer below.';
+      verdict.classList.add(right ? 'correct' : 'wrong');
       verdict.classList.remove('hidden');
       const box = $('[data-practice-explanation]', runner);
       box.innerHTML = `<strong>Explanation:</strong> ${esc(q.explanation)}`;
       box.classList.remove('hidden');
-      $('[data-practice-next]', runner).classList.remove('hidden');
+      const next = $('[data-practice-next]', runner);
+      next.classList.remove('hidden');
+      verdict.tabIndex = -1;
+      verdict.focus();
     }
 
     function finish() {
       const result = QuizCore.gradeAttempt(state.questions, state.answers);
-      const subject = subjectSel?.value || '';
-      const topic = topicSel?.value || '';
+      const { subject, year, paper, topic } = state.filters;
       const label = subject ? `${subject}${topic ? `:${topic}` : ''}` : topic;
-      const key = QuizCore.quizKey(yearSel.value || 'all', paperSel?.value || 'all', label);
+      const key = QuizCore.quizKey(year || 'all', paper || 'all', label);
       let best = result.percentage;
-      try {
-        const stored = Number(localStorage.getItem(key));
-        if (stored > best) best = stored;
-        else localStorage.setItem(key, String(best));
-      } catch (_) {}
+      let saved = false;
+      if (!state.exact) {
+        try {
+          const stored = Number(localStorage.getItem(key));
+          if (stored > best) best = stored;
+          else localStorage.setItem(key, String(best));
+          saved = true;
+        } catch (_) {}
+      }
       const review = state.questions.map((q, i) => {
         const d = result.details[i];
         const correctText = esc(q.options[q.answerIndex]);
-        return `<div class="review-item"><h4><span class="badge ${d.correct ? 'ok' : 'no'}">${d.correct ? 'Correct' : 'Wrong'}</span>${esc(q.prompt)}</h4>
-          <p class="small">Answer: <strong>${correctText}</strong></p><p>${esc(q.explanation)}</p></div>`;
+        const selectedText = d.chosen;
+        const picked = Number.isInteger(selectedText) ? esc(q.options[selectedText]) : 'No answer';
+        return `<details class="review-item"><summary><span class="badge ${d.correct ? 'ok' : 'no'}">${d.correct ? 'Correct' : 'Incorrect'}</span><span>${i + 1}. ${esc(q.prompt)}</span></summary>
+          <p><strong>Your answer:</strong> ${picked}</p><p><strong>Correct answer:</strong> ${correctText}</p><p>${esc(q.explanation)}</p></details>`;
       }).join('');
-      runner.innerHTML = `<div class="quiz-shell">
-        <div class="result-box"><b>${result.percentage}%</b><span>${result.correct} of ${result.total} correct</span><p class="small muted" style="margin-top:8px">Best on this device: ${best}%</p></div>
-        <div class="card-actions"><button class="btn btn-primary btn-sm" type="button" data-practice-retry>Try again</button><a class="btn btn-quiet btn-sm" href="bece/index.html">Browse papers</a></div>
-        <h3 style="margin:20px 0 8px">Review</h3>${review}
+      runner.innerHTML = `<div class="quiz-shell" data-quiz-shell>
+        <div class="result-box"><span class="eyebrow">Set complete</span><h1 tabindex="-1" data-results-heading>${result.percentage}%</h1><span>${result.correct} of ${result.total} correct</span><p class="small muted" style="margin-top:8px">${state.exact ? 'Individual question · not saved to your bests' : saved ? `Best on this device: ${best}%` : 'Best score could not be saved on this device.'}</p></div>
+        <div class="card-actions"><button class="btn btn-primary btn-sm" type="button" data-practice-retry>Try again</button><button type="button" class="btn btn-outline" data-change-set>Choose another set</button></div>
+        <div class="review-wrap"><h2>Review your answers</h2><p class="muted small">Open a question to compare your answer with the key.</p>${review}</div>
       </div>`;
+      $('[data-results-heading]', runner).focus();
     }
 
-    form?.addEventListener('submit', e => { e.preventDefault(); start(); });
+    form?.addEventListener('submit', e => { e.preventDefault(); start({ focus: true }); });
     runner.addEventListener('click', e => {
       const opt = e.target.closest('[data-practice-option]');
       if (opt) return choose(Number(opt.dataset.practiceOption));
-      if (e.target.closest('[data-practice-next]')) { state.index++; state.locked = false; render(); }
-      if (e.target.closest('[data-practice-retry]')) start();
+      if (e.target.closest('[data-practice-next]') && state?.locked) {
+        state.index++;
+        state.locked = false;
+        render(true);
+      }
+      if (e.target.closest('[data-change-set]')) {
+        settings.open = true;
+        subjectSel.focus();
+      }
+      if (e.target.closest('[data-practice-retry]')) {
+        if (!state) return;
+        for (const [key, control] of Object.entries(controls)) control.value = state.filters[key];
+        countSel.value = String(state.filters.limit);
+        syncFilters();
+        start({ exact: state.exact, focus: true });
+      }
     });
-    if (params.get('subject') || params.get('year') || params.get('paper') || params.get('topic')) start();
+    if (questionId && !linkedQuestion) {
+      runner.innerHTML = '<p class="notice" role="status">This question is unavailable. Choose a practice set to continue.</p>';
+    } else if (questionId) start({ exact: questionId });
+    else if (invalidParams.length) {
+      runner.innerHTML = '<p class="notice" role="status">This practice link contains an unknown filter. Check the filters and start a new practice set.</p>';
+    } else if (Object.keys(controls).some(key => params.get(key))) start();
   });
 })();
