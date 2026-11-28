@@ -65,3 +65,13 @@ test('mathematics bank covers the archive and every maths topic', () => {
     assert.ok(maths.filter(q => q.topic === t.slug).length >= 3, `thin coverage for ${t.slug}`);
   }
 });
+
+test('the lightweight daily bank contains real, usable questions and covers the topics', () => {
+  const full = require('../assets/questions.js').filter(question => !question.needsReview);
+  const daily = require('../assets/daily-questions.js');
+  const byId = new Map(full.map(question => [question.id, question]));
+  assert.equal(daily.length, 366);
+  assert.equal(new Set(daily.map(question => question.id)).size, daily.length);
+  assert.deepEqual(new Set(daily.map(question => question.topic)), new Set(full.map(question => question.topic)));
+  for (const question of daily) assert.deepEqual(question, byId.get(question.id));
+});

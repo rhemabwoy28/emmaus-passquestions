@@ -21,6 +21,10 @@ class LinkParser(HTMLParser):
         self.targets: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "base":
+            # The hosted 404 page is served at the originally requested URL.
+            # Its base is a deployment prefix, not a file in this checkout.
+            return
         values = dict(attrs)
         for attr in ("href", "src"):
             value = values.get(attr)
