@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """Build the Emmaus static replica from a shared template + local BECE inventory."""
 from __future__ import annotations
-import json, os, re, shutil, sys
+import json, os, re, sys
 from pathlib import Path
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = (ROOT / "templates/base.html").read_text()
 DATA = ROOT / "assets/data/papers.json"
-ARCHIVE = Path("/root/jobsearch/bece_archive")
-EXTRA = [Path("/root/jobsearch/bece2024"), Path("/root/jobsearch/bece2025")]
 
 YEARS = list(range(1990, 2027))
 SUBJECTS = [
@@ -133,293 +131,216 @@ def render(rel: str, title: str, content: str, active: str = "") -> None:
     depth = rel.count("/")
     prefix = "../" * depth if depth else ""
     active_attr = lambda key: 'aria-current="page"' if active == key else ""
+    quiz_scripts = ""
+    if rel in {"index.html", "practice.html", "search.html"}:
+        bank_script = "daily-questions.js" if rel == "index.html" else "questions.js"
+        quiz_scripts = (f'  <script src="{prefix}assets/quiz-core.js" defer></script>\n'
+                        f'  <script src="{prefix}assets/{bank_script}" defer></script>\n')
+    base = ""
+    if rel == "404.html" and os.environ.get("EMMAUS_PUBLIC"):
+        base = '  <base href="/emmaus-passquestions/">\n'
     html = (TEMPLATE
+            .replace("{{BASE_TAG}}", base)
+            .replace("{{QUIZ_SCRIPTS}}", quiz_scripts)
             .replace("{{ROOT}}", prefix)
             .replace("{{TITLE}}", esc(title))
             .replace("{{ACTIVE_BECE}}", active_attr("bece"))
             .replace("{{ACTIVE_TOPICS}}", active_attr("topics"))
             .replace("{{ACTIVE_LEADERBOARD}}", active_attr("leaderboard"))
             .replace("{{ACTIVE_ABOUT}}", active_attr("about"))
+            .replace("{{ACTIVE_PRACTICE}}", active_attr("practice"))
+            .replace("{{ACTIVE_SEARCH}}", active_attr("search"))
             .replace("{{CONTENT}}", content))
     out = ROOT / rel
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html)
 
 
+SUBJECT_ART = {
+    "mathematics": ("∑", "mint"), "english": ("Aa", "plum"),
+    "integrated-science": ("✣", "gold"), "social-studies": ("◎", "blue"),
+    "ict": ("⌘", "blue"), "bdt": ("⌁", "gold"),
+    "home-economics": ("◇", "plum"), "ghanaian-language": ("Ɔ", "mint"),
+    "french": ("Ç", "blue"), "rme": ("✦", "gold"),
+}
+
+
+def subject_cards(data: dict, questions: list, prefix: str) -> str:
+    ranked = []
+    for subject in data["subjects"]:
+        slug, name = subject["slug"], esc(subject["name"])
+        count = sum(q["subject"] == slug for q in questions)
+        glyph, tone = SUBJECT_ART.get(slug, ("✦", "gold"))
+        status = f"{count:,} practice questions" if count else "Topic list only"
+        ranked.append((bool(count), f'''<a class="subject-card" href="{prefix}{slug}.html">
+          <span class="subject-icon {tone}" aria-hidden="true">{glyph}</span>
+          <span class="subject-details"><strong>{name}</strong><small>{status}</small></span>
+          <span class="entry-arrow" aria-hidden="true">→</span></a>'''))
+    return ''.join(card for _, card in sorted(ranked, key=lambda item: not item[0]))
+
+
+def page_intro(kicker: str, title: str, lead: str, actions: str = "", crumbs: str = "") -> str:
+    return f'''<div class="page-intro">{f'<nav class="crumbs" aria-label="Breadcrumb">{crumbs}</nav>' if crumbs else ''}
+      <div class="eyebrow">{kicker}</div><h1>{title}</h1><p class="lead">{lead}</p>
+      {f'<div class="card-actions">{actions}</div>' if actions else ''}</div>'''
+
+
+def archive_list(data: dict, questions: list, prefix: str = "") -> str:
+    counts = {(q["year"], q["paper"]) for q in questions if q["subject"] == "mathematics"}
+    rows = []
+    for y in sorted(data["years"], key=lambda y: y["year"], reverse=True):
+        year = y["year"]
+        papers = ''.join(f'''<a class="paper-choice" href="{prefix}papers/{year}/paper-{p["no"]}.html">
+          <strong>Paper {p["no"]}</strong><small>{("Objective practice" if p["no"] == 1 else "MCQ revision") if (year, p["no"]) in counts else "Archive listing"}</small>
+          <span aria-hidden="true">→</span></a>''' for p in y["papers"])
+        rows.append(f'<div class="archive-year"><h3>{year}</h3><div class="paper-pair">{papers}</div></div>')
+    return '<div class="archive-list">' + ''.join(rows) + '</div>'
+
+
 def qotd(data: dict) -> str:
-    q = data["questions"][0]
-    opts = "".join(
-        f'<button class="option" type="button" data-correct="{str(c).lower()}">'
-        f'<span class="letter">{letter}</span><span>{esc(text)}</span></button>'
-        for letter, text, c in q["options"]
-    )
-    return f'''
-<section class="section" id="question-of-the-day">
-  <div class="wrap">
-    <div class="q-card" data-quiz data-qotd>
-      <div class="q-head"><span class="pill"><span class="pill-dot"></span> Question of the day</span><span class="muted small">BECE Mathematics · offline demo</span></div>
-      <div class="q-text">{esc(q['prompt'])}</div>
-      <div class="options">{opts}</div>
-      <div class="verdict hidden" data-verdict></div>
-      <div class="explanation hidden" data-explanation><strong>Explanation:</strong> {esc(q['explanation'])}</div>
-      <div class="gate hidden" data-gate>
-        <p class="small">Answer the question, check the explanation, then pick a topic to practise.</p>
-        <a class="btn btn-primary btn-sm" href="practice.html">Practise the full paper</a>
-      </div>
-    </div>
-  </div>
-</section>'''
+    return '''<div class="q-card" data-quiz data-qotd>
+      <div class="q-head"><span class="eyebrow">Daily warm-up</span><span class="muted small">One multiple-choice question</span></div>
+      <h3 class="q-text">Loading today’s question…</h3><div class="options"></div>
+      <noscript><p>Enable JavaScript to answer here, or <a href="bece/index.html">browse subjects</a>.</p></noscript>
+      <div class="verdict hidden" data-verdict aria-live="polite"></div>
+      <div class="explanation hidden" data-explanation></div>
+      <div class="gate hidden" data-gate><a class="btn btn-primary" data-qotd-practice href="practice.html">Practise this set</a></div>
+    </div>'''
 
 
 def home(data: dict, questions: list) -> str:
-    years = data["years"]
-    practice_count = len(questions)
-    activity = "".join(
-        f'<div class="marquee-item"><strong>{y["year"]}</strong> Mathematics paper added · BECE</div>'
-        for y in years[-12:]
-    ) * 2
-    return f'''
-<section class="hero">
-  <div class="wrap">
-    <span class="pill"><span class="pill-dot"></span> BECE revision, free on any phone</span>
-    <h1 style="margin-top:16px">Pass your BECE.<br><span>Free.</span></h1>
-    <p class="lead">BECE papers from 1990 to 2026, plus practice questions for Mathematics, English and Social Studies. Answers are shown with worked solutions where the source paper has them.</p>
-    <div class="hero-actions">
-      <a class="btn btn-primary" href="practice.html">Start practising</a>
-      <a class="btn btn-outline" href="bece/index.html">Browse all subjects</a>
-    </div>
-    <p class="hero-foot">No payment. No app required. Works on any phone.</p>
-    <p style="margin-top:18px"><a class="pill" href="#question-of-the-day"><span class="pill-dot"></span> Question of the day · try one now ↓</a></p>
-  </div>
-</section>
-
-<section class="section" aria-label="How it works">
-  <div class="wrap">
-    <div class="eyebrow">How it works</div>
-    <h2>Try a question. Then work through a paper.</h2>
-    <div class="bubbles" style="margin-top:20px">
-      <div class="window">
-        <div class="window-bar"><span class="dot"></span> Emmaus · chat</div>
-        <div class="window-body">
-          <div class="bubble in">Hi, I want to revise for BECE Maths</div>
-          <div class="bubble out">Welcome. Pick a year to see the papers we have.</div>
-          <div class="bubble in">2025</div>
-          <div class="bubble out">Paper 1 and Paper 2 are ready. Open the paper to start.</div>
-        </div>
-      </div>
-      <div class="window">
-        <div class="window-bar"><span class="dot" style="background:var(--brand)"></span> Web · question view</div>
-        <div class="window-body">
-          <div class="bubble in">Which topic needs work?</div>
-          <div class="bubble out">Statistics and probability · 12 questions</div>
-          <div class="bubble in">Show the marking scheme</div>
-          <div class="bubble out">Every answer is shown under the question.</div>
-        </div>
-      </div>
-      <div class="window">
-        <div class="window-bar"><span class="dot" style="background:var(--accent)"></span> Offline · saved paper</div>
-        <div class="window-body">
-          <div class="bubble in">Saved for the trotro ride home</div>
-          <div class="bubble out">2024 Mathematics Paper 1 · 40 questions · available offline</div>
-          <div class="bubble in">I finished the paper.</div>
-          <div class="bubble out">Your score is saved here. Pick another year to keep going.</div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="section-tight" aria-label="Recently added">
-  <div class="marquee-band" data-marquee>
-    <div class="marquee-viewport"><div class="marquee-track">{activity}</div></div>
-    <button class="marquee-toggle" type="button" data-marquee-toggle aria-pressed="false">Pause</button>
-  </div>
-</section>
-
-<section class="section">
-  <div class="wrap">
-    <div class="grid grid-4">
-      <div class="stat"><b>{len(data["subjects"])}</b><span class="small">BECE subjects</span></div>
-      <div class="stat"><b>{len(data["topics"])}</b><span class="small">topics covered</span></div>
-      <div class="stat"><b>{practice_count}</b><span class="small">practice questions</span></div>
-      <div class="stat"><b>0</b><span class="small">payment, ever</span></div>
-    </div>
-  </div>
-</section>
-
-<section class="section">
-  <div class="wrap">
-    <div class="eyebrow">Start with one question</div>
-    <h2>Answer one question, then pick a topic</h2>
-    <p class="lead" style="margin:10px 0 18px">A new question every day, with the answer underneath.</p>
-    {qotd(data)}
-  </div>
-</section>
-
-<section class="section">
-  <div class="wrap">
-    <h2>Revise on your phone or laptop</h2>
-    <div class="grid grid-3" style="margin-top:18px">
-      <div class="card"><h3>On your phone</h3><p>Download the papers once. They open offline on the trotro or at home.</p><div class="card-actions"><a class="btn btn-quiet btn-sm" href="download.html">Get the PDFs</a></div></div>
-      <div class="card"><h3>On the web</h3><p>Open a year, pick a paper, and work through every question with the marking scheme beside you.</p><div class="card-actions"><a class="btn btn-quiet btn-sm" href="bece/index.html">Browse BECE</a></div></div>
-      <div class="card"><h3>By topic</h3><p>Weak in mensuration? Practise that topic across years instead of starting from page one.</p><div class="card-actions"><a class="btn btn-quiet btn-sm" href="bece/topics/index.html">See topics</a></div></div>
-    </div>
-  </div>
-</section>
-
-<section class="section">
-  <div class="wrap center">
-    <h2>Pick a paper and begin</h2>
-    <p class="lead" style="margin:10px auto 18px;max-width:620px">Choose a year or topic. Your score stays on this device.</p>
-    <a class="btn btn-primary" href="bece/index.html">Explore BECE past papers</a>
-  </div>
-</section>'''
+    return f'''<section class="hero"><div class="wrap hero-grid">
+      <div class="hero-copy"><span class="eyebrow hero-label"><span></span> Emmaus • BECE revision</span>
+      <h1>Small steps to<br class="hero-break"> <em>BECE confidence.</em></h1>
+      <p class="lead">Practise past questions and revision exercises, one question at a time. Pick a subject, check your answers, and see what to work on next.</p>
+      <div class="hero-actions"><a class="btn btn-primary" href="practice.html">Start practising <span aria-hidden="true">→</span></a>
+      <a class="btn btn-outline" href="#subjects">Browse subjects</a></div>
+      <p class="hero-foot">Free to use <span></span> No account needed</p></div>
+      <div class="hero-art" aria-hidden="true"><svg width="480" height="354" viewBox="0 0 480 354" fill="none">
+        <defs><pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#8CB6A6" opacity=".38"/></pattern></defs>
+        <rect x="8" y="12" width="453" height="330" rx="35" fill="url(#dots)"/>
+        <circle cx="242" cy="173" r="133" fill="#164D45"/><circle cx="242" cy="173" r="155" stroke="#4B7968" stroke-dasharray="4 8"/>
+        <path d="M56 151h23m-11-11v22m329 96h23m-11-11v22" stroke="#F1C776" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="407" cy="101" r="5" fill="#F1C776"/><circle cx="81" cy="274" r="4" fill="#A8C8AC"/>
+        <g transform="translate(119 44) rotate(-9 107 125)"><rect x="9" y="11" width="209" height="251" rx="20" fill="#0A281F" opacity=".48"/><rect width="209" height="251" rx="20" fill="#F7F3E7"/>
+        <path d="M37 0v251" stroke="#E6D7B8"/><path d="M54 55h130M54 115h130M54 231h130" stroke="#DCCFAC"/>
+        <path d="M0 33h18M0 61h18M0 89h18M0 117h18M0 145h18M0 173h18M0 201h18M0 229h18" stroke="#839D83" stroke-width="5" stroke-linecap="round"/>
+        <text x="55" y="37" fill="#365C4D" font-family="system-ui" font-size="12" font-weight="700" letter-spacing="2">STUDY NOTES</text>
+        <text x="52" y="102" fill="#12382E" font-family="Georgia,serif" font-weight="bold" font-size="46">BECE</text>
+        <path d="M57 147h86m-86 20h106m-106 20h84m-84 20h61" stroke="#A3AD97" stroke-width="4" stroke-linecap="round"/></g>
+        <g transform="translate(287 208) rotate(9 66 37)"><rect x="3" y="6" width="135" height="66" rx="15" fill="#0A281F" opacity=".36"/><rect width="135" height="66" rx="15" fill="#F3CE83"/>
+        <circle cx="27" cy="33" r="13" fill="#183D34"/><path d="m21 33 4 4 8-9" stroke="#F9E7B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="47" y="31" fill="#223C31" font-family="system-ui" font-size="11" font-weight="800">READY TO</text><text x="47" y="46" fill="#223C31" font-family="system-ui" font-size="11" font-weight="800">PRACTISE</text></g>
+      </svg></div></div></section>
+    <section class="section" id="subjects"><div class="wrap">
+      <div class="section-heading"><div><div class="eyebrow">Find your next lesson</div><h2>Choose a subject</h2></div>
+      <a class="text-action" href="bece/topics/index.html">Browse all topics <span aria-hidden="true">→</span></a></div>
+      <div class="subject-grid">{subject_cards(data, questions, "bece/")}</div>
+    </div></section>
+    <section class="section feature-band" id="question-of-the-day"><div class="wrap feature-grid">
+      <div><div class="eyebrow">Build a study habit</div><h2>One question.<br>One small win.</h2>
+      <p class="lead">Try today’s warm-up, then open a full practice set if you want to keep going.</p></div>{qotd(data)}
+    </div></section>
+    <section class="section"><div class="wrap"><div class="route-grid">
+      <a class="route-card" href="bece/index.html#papers"><span class="eyebrow">Maths archive</span><h2>Find a past paper</h2><p>Browse Mathematics papers by year and see which sets you can practise online.</p><span class="entry-arrow" aria-hidden="true">→</span></a>
+      <a class="route-card" href="search.html"><span class="eyebrow">Look it up</span><h2>Search questions</h2><p>Enter a year, topic or words from a question to go straight to it.</p><span class="entry-arrow" aria-hidden="true">→</span></a>
+    </div></div></section>'''
 
 
 def bece_hub(data: dict, questions: list) -> str:
-    rows = "".join(
-        f'<li><a href="papers/{y["year"]}/paper-{p["no"]}.html">{y["year"]} · {esc(p["label"])}</a><span class="muted small">Mathematics</span></li>'
-        for y in data["years"] for p in y["papers"]
-    )
-    subjects = "".join(
-        f'<div class="card"><h3><a href="{s["slug"]}.html">{esc(s["name"])}</a></h3>'
-        f'<p class="small">{len(s["topics"])} topics · {sum(1 for q in questions if q.get("subject") == s["slug"])} practice questions</p></div>'
-        for s in data["subjects"]
-    )
-    return f'''
-<section class="section"><div class="wrap">
-  <span class="pill">BECE · Junior High</span>
-  <h1 style="margin-top:14px">BECE past questions</h1>
-  <p class="lead" style="margin:10px 0 22px">Topics for every BECE subject, practice questions for Mathematics, English and Social Studies, plus the Mathematics paper archive by year.</p>
-  <h2>Subjects</h2><div class="grid grid-3" style="margin:16px 0 28px">{subjects}</div>
-  <div class="card"><h3>Browse topics</h3><p class="small">Algebra, comprehension, integrated science and social studies are all here.</p><div class="card-actions"><a class="btn btn-quiet btn-sm" href="topics/index.html">See all topics</a></div></div>
-  <h2 style="margin-top:28px">Past papers by year</h2>
-  <div class="table-wrap"><ul class="list">{rows}</ul></div>
-</div></section>'''
+    intro = page_intro("Revision library", "BECE subjects &amp; papers", "Choose a subject to browse its topics, or find a Mathematics past paper by year.", '<a class="btn btn-outline" href="#papers">Jump to Mathematics papers ↓</a>')
+    return f'''<section class="section library-page"><div class="wrap">{intro}
+      <h2>Subjects</h2><div class="subject-grid">{subject_cards(data, questions, "")}</div>
+      <div id="papers" class="page-block"><div class="eyebrow">Mathematics archive</div>
+      <h2>Past papers by year</h2><p class="muted">An archive listing is not always an online practice set.</p>{archive_list(data, questions)}</div>
+      </div></section>'''
+
+
+def topic_rows(topics: list, questions: list, prefix: str = "") -> str:
+    parts = []
+    for t in topics:
+        count = sum(q["topic"] == t["slug"] for q in questions)
+        label = (f"{count:,} question" + ("s" if count != 1 else "")) if count else "No practice set yet"
+        parts.append(f'<li><a href="{prefix}{t["slug"]}.html"><strong>{esc(t["name"])}</strong><small>{label}</small><span aria-hidden="true">→</span></a></li>')
+    return '<ul class="catalog-list">' + ''.join(parts) + '</ul>'
 
 
 def subject_page(subject: dict, data: dict, questions: list) -> str:
-    subject_questions = [q for q in questions if q.get("subject") == subject["slug"]]
-    topic_rows = "".join(
-        f'<li><a href="topics/{t["slug"]}.html">{esc(t["name"])}</a>'
-        f'<span class="muted small">{sum(1 for q in subject_questions if q["topic"] == t["slug"])} questions</span></li>'
-        for t in subject["topics"]
-    )
-    rows = ""
-    if subject["slug"] == "mathematics":
-        rows = "".join(
-            f'<li><a href="papers/{y["year"]}/paper-{p["no"]}.html">{y["year"]} · {esc(p["label"])}</a><span class="muted small">{"PDF available" if p["file"] else "index only"}</span></li>'
-            for y in data["years"] for p in y["papers"]
-        )
-    return f'''
-<section class="section"><div class="wrap">
-  <p class="small"><a href="index.html">BECE</a> / {esc(subject['name'])}</p>
-  <h1 style="margin:10px 0">BECE {esc(subject['name'])}</h1>
-  <p class="lead">BECE past questions and topics for {esc(subject['name'])}, with the answer for every question.</p>
-  <div class="grid grid-3" style="margin:20px 0">
-    <div class="stat"><b>{len(subject['topics'])}</b><span class="small">topics</span></div>
-    <div class="stat"><b>{len(subject_questions)}</b><span class="small">practice questions</span></div>
-    <div class="stat"><b>0</b><span class="small">payment, ever</span></div>
-  </div>
-  <div class="card-actions" style="margin-bottom:24px"><a class="btn btn-primary btn-sm" href="../practice.html?subject={subject['slug']}">Practise {esc(subject['name'])}</a><a class="btn btn-quiet btn-sm" href="topics/index.html">All topics</a></div>
-  <h2>Topics</h2><ul class="list">{topic_rows}</ul>
-  {'<h2 style="margin-top:28px">Archived papers</h2><ul class="list">' + rows + '</ul>' if rows else ''}
-</div></section>'''
+    slug, name = subject["slug"], esc(subject["name"])
+    bank = [q for q in questions if q["subject"] == slug]
+    lead = f"{len(bank):,} practice questions. Choose a topic below or start a mixed set." if bank else "Browse the topic list. Online practice questions are not available for this subject yet."
+    actions = f'<a class="btn btn-primary" href="../practice.html?subject={slug}">Practise {name} →</a>' if bank else '<a class="btn btn-outline" href="index.html">Browse other subjects</a>'
+    if slug == "mathematics":
+        actions += '<a class="btn btn-outline" href="#papers">Find a past paper</a>'
+    intro = page_intro("BECE subject", name, lead, actions, f'<a href="index.html">Subjects</a><span aria-hidden="true">/</span><span>{name}</span>')
+    archive = f'<div class="page-block" id="papers"><h2>Mathematics past papers</h2>{archive_list(data, bank)}</div>' if slug == "mathematics" else ""
+    return f'<section class="section library-page"><div class="wrap">{intro}<h2>Topics in {name}</h2>{topic_rows(subject["topics"], bank, "topics/")}{archive}</div></section>'
 
 
 def topics_index(data: dict, questions: list) -> str:
-    blocks = []
-    for s in data["subjects"]:
-        cards = "".join(
-            f'<div class="card"><h3><a href="{t["slug"]}.html">{esc(t["name"])}</a></h3>'
-            f'<p class="small">{sum(1 for q in questions if q["topic"] == t["slug"])} practice questions</p></div>'
-            for t in s["topics"]
-        )
-        blocks.append(
-            f'<h2 style="margin-top:26px"><a href="../{s["slug"]}.html">{esc(s["name"])}</a></h2>'
-            f'<div class="grid grid-3" style="margin-top:12px">{cards}</div>'
-        )
-    return ('<section class="section"><div class="wrap"><h1>BECE topics by subject</h1>'
-            '<p class="lead" style="margin:10px 0 20px">Pick a subject, then a topic, and work through questions with the marking scheme.</p>'
-            + "".join(blocks) + '</div></section>')
+    by_subject = ''.join(f'<section class="topic-group"><h2 id="{s["slug"]}"><a href="../{s["slug"]}.html">{esc(s["name"])}</a></h2>{topic_rows(s["topics"], questions)}</section>' for s in data["subjects"])
+    nav = ''.join(f'<a href="#{s["slug"]}">{esc(s["name"])}</a>' for s in data["subjects"])
+    return f'<section class="section library-page"><div class="wrap">{page_intro("Revision library", "Browse BECE topics", "Jump to a subject to see which topics have practice questions.")}<nav class="chips" aria-label="Jump to a subject">{nav}</nav>{by_subject}</div></section>'
 
 
 def topic_page(t: dict, data: dict, questions: list) -> str:
     subject = next(s for s in data["subjects"] if s["slug"] == t["subject"])
     topic_questions = [q for q in questions if q["topic"] == t["slug"]]
-    samples = "".join(
-        f'<li><span>{esc(q["prompt"])}</span><span class="muted small">'
-        f'<a href="../../practice.html?subject={t["subject"]}&amp;topic={t["slug"]}&amp;year={q["year"]}">Answer →</a></span></li>'
-        for q in topic_questions[:6]
-    )
-    related = ""
-    if t["subject"] == "mathematics":
-        rows = "".join(
-            f'<li><a href="../papers/{y["year"]}/paper-1.html">{y["year"]} Paper 1</a><span class="muted small">PDF</span></li>'
-            for y in data["years"][-10:]
-        )
-        related = f'<h2 style="margin-top:24px">Related papers</h2><ul class="list">{rows}</ul>'
-    return f'''<section class="section"><div class="wrap">
-  <p class="small"><a href="index.html">Topics</a> / <a href="../{t['subject']}.html">{esc(subject['name'])}</a> / {esc(t['name'])}</p>
-  <h1 style="margin:10px 0">{esc(t['name'])}</h1>
-  <p class="lead">Practise {esc(t['name']).lower()} with BECE {esc(subject['name'])} questions and check every answer.</p>
-  <div class="card" style="margin:18px 0">
-    <h3>{len(topic_questions)} practice question{'s' if len(topic_questions) != 1 else ''} available</h3>
-    <p class="small">Set your own timer. Answers are marked on this device.</p>
-    <div class="card-actions"><a class="btn btn-primary btn-sm" href="../../practice.html?subject={t['subject']}&amp;topic={t['slug']}">Practise {esc(t['name']).lower()}</a></div>
-  </div>
-  {'<h2>Sample questions</h2><ul class="list">' + samples + '</ul>' if samples else ''}
-  {related}
-</div></section>'''
+    subject_name, name = esc(subject["name"]), esc(t["name"])
+    crumbs = f'<a href="index.html">Topics</a><span aria-hidden="true">/</span><a href="../{t["subject"]}.html">{subject_name}</a><span aria-hidden="true">/</span><span>{name}</span>'
+    count = len(topic_questions)
+    lead = f"{count:,} practice question{'s' if count != 1 else ''}. Start a set or try an individual question below." if count else "There are no online practice questions for this topic yet."
+    actions = f'<a class="btn btn-primary" href="../../practice.html?subject={t["subject"]}&amp;topic={t["slug"]}">Start topic practice →</a>' if count else f'<a class="btn btn-outline" href="../{t["subject"]}.html">Browse {subject_name} topics</a>'
+    intro = page_intro("BECE topic", name, lead, actions, crumbs)
+    samples = "".join(f'''<li><a href="../../practice.html?question={quote(q["id"])}"><strong>{esc(q["prompt"])}</strong><small>{q["year"]} · Try question</small><span aria-hidden="true">→</span></a></li>''' for q in topic_questions[:6])
+    examples = f'<h2>Try a sample question</h2><ul class="catalog-list samples">{samples}</ul>' if samples else ""
+    archive = '<p class="page-block"><a class="text-action" href="../mathematics.html#papers">Browse Mathematics papers by year →</a></p>' if t["subject"] == "mathematics" else ""
+    return f'<section class="section library-page"><div class="wrap">{intro}{examples}{archive}</div></section>'
 
 
-def paper_page(year: int, paper: dict, prefix: str) -> str:
+def paper_page(year: int, paper: dict, prefix: str, practice_count: int) -> str:
     file = paper.get("file")
-    if os.environ.get("EMMAUS_PUBLIC"):
-        note = "The PDF is kept in the local archive and is not published online."
-        actions = f'<span class="muted small">PDF available locally. Not published online.</span>'
-        rights = "This hosted version publishes only the practice pages; archived PDFs stay local."
+    online = os.environ.get("EMMAUS_PUBLIC")
+    link = f'{prefix}papers/{quote(file or "BECE_Mathematics_1990-2026_MERGED.pdf")}'
+    archive_copy = "The archived PDF is not published on this version of the site." if online else "The archived PDF opens in a new tab." if file else "This opens the merged Mathematics PDF, not a separate file for this year."
+    archive_action = "" if online else f'<a class="btn btn-outline" href="{link}" target="_blank" rel="noopener">Open {"PDF" if file else "merged PDF"} ↗</a>'
+    if practice_count:
+        paper_no = paper["no"]
+        label = "Practise this paper" if paper_no == 1 else "Practise related topics (MCQs)"
+        subtitle = f"{practice_count} questions in the online set." if paper_no == 1 else f"{practice_count} multiple-choice revision questions. This does not mark written answers."
+        practice_link = f'<a class="btn btn-primary" href="{prefix}practice.html?subject=mathematics&amp;year={year}&amp;paper={paper_no}">{label} →</a>'
     else:
-        link = f'{prefix}papers/BECE_Mathematics_1990-2026_MERGED.pdf' if not file else f'{prefix}papers/{quote(file)}'
-        note = "Opens the archived merged PDF (all years) in a new tab." if not file else "Opens the archived PDF in a new tab."
-        actions = f'<a class="btn btn-primary btn-sm" href="{link}" target="_blank" rel="noopener">Open PDF</a>'
-        rights = "Rights note: archived BECE papers are third-party reproductions. Keep this build local until publishing rights are confirmed."
-    return f'''<section class="section"><div class="wrap">
-  <p class="small"><a href="{prefix}bece/mathematics.html">BECE Mathematics</a> / {year}</p>
-  <h1 style="margin:10px 0">{year} · {esc(paper['label'])}</h1>
-  <p class="lead">Revision paper for BECE Mathematics. Work through the questions, then check the marking scheme.</p>
-  <div class="card" style="margin-top:18px">
-    <h3>Open the paper</h3>
-    <p class="small">{note}</p>
-    <div class="card-actions">{actions}<a class="btn btn-quiet btn-sm" href="{prefix}practice.html?subject=mathematics&amp;year={year}&amp;paper={paper['no']}">Practice this paper</a><a class="btn btn-quiet btn-sm" href="{prefix}bece/mathematics.html">All years</a></div>
-  </div>
-  <div class="notice" style="margin-top:18px">{rights}</div>
-</div></section>'''
+        subtitle = "There is no online question set for this paper yet."
+        practice_link = f'<a class="btn btn-primary" href="{prefix}practice.html?subject=mathematics">Practise other years</a>'
+    intro = page_intro("BECE Mathematics archive", f"{year} · {esc(paper['label'])}", "Choose online practice if it is available, or see the archive details below.", crumbs=f'<a href="{prefix}bece/mathematics.html#papers">Mathematics papers</a><span aria-hidden="true">/</span><span>{year}</span>')
+    rights = "" if online else '<p class="notice">Archived BECE papers are third-party reproductions. Keep this build local until publishing rights are confirmed.</p>'
+    return f'''<section class="section library-page"><div class="wrap">{intro}<div class="route-grid">
+      <div class="card"><div class="eyebrow">01 · Interactive</div><h2>Practise online</h2><p>{subtitle}</p><div class="card-actions">{practice_link}</div></div>
+      <div class="card"><div class="eyebrow">02 · Reference</div><h2>Archived paper</h2><p>{archive_copy}</p><div class="card-actions">{archive_action}<a class="text-action" href="{prefix}bece/mathematics.html#papers">All years →</a></div></div>
+      </div>{rights}</div></section>'''
 
 
 def practice_page(data: dict) -> str:
-    years = "".join(f'<option value="{y["year"]}">{y["year"]}</option>' for y in data["years"])
+    years = "".join(f'<option value="{y["year"]}">{y["year"]}</option>' for y in reversed(data["years"]))
     subjects = "".join(f'<option value="{s["slug"]}">{esc(s["name"])}</option>' for s in data["subjects"])
-    topics = "".join(
-        f'<option value="{t["slug"]}" data-subject="{t["subject"]}">{esc(t["name"])}</option>'
-        for t in data["topics"]
-    )
-    return f'''<section class="section"><div class="wrap">
-  <h1>Practice questions</h1>
-  <p class="lead" style="margin:10px 0 18px">Pick a subject, year or topic. Answers are marked on this device, and your best score stays here.</p>
-  <div class="notice" style="margin-bottom:18px">BECE questions compiled from publicly available past papers across the subjects below. Worked solutions are included where the source paper provides them; otherwise the published answer key is shown. This is independent study material, not an official WAEC publication. The archived Mathematics PDFs remain available on each paper page.</div>
-  <form class="card quiz-controls" data-practice-controls>
-    <div class="grid grid-5">
-      <div class="field"><label for="practice-subject">Subject</label><select id="practice-subject" data-practice-subject><option value="">All subjects</option>{subjects}</select></div>
-      <div class="field"><label for="practice-year">Year</label><select id="practice-year" data-practice-year><option value="">All years</option>{years}</select></div>
-      <div class="field"><label for="practice-paper">Paper</label><select id="practice-paper" data-practice-paper><option value="">All papers</option><option value="1">Paper 1 · Objective</option><option value="2">Paper 2 · Essay</option></select></div>
-      <div class="field"><label for="practice-topic">Topic</label><select id="practice-topic" data-practice-topic><option value="">All topics</option>{topics}</select></div>
-      <div class="field"><label for="practice-count">Questions</label><select id="practice-count" data-practice-count><option value="5">5</option><option value="10" selected>10</option><option value="0">All</option></select></div>
-    </div>
-    <button class="btn btn-primary btn-sm" type="submit">Start practice</button>
-  </form>
-  <div data-quiz-runner style="margin-top:20px"><p class="muted">Choose a filter and start practice.</p></div>
-</div></section>'''
+    topics = "".join(f'<option value="{t["slug"]}">{esc(t["name"])}</option>' for t in data["topics"])
+    return f'''<section class="section practice-page"><div class="wrap">
+      {page_intro("Revision workbook", "Make time to practise", "Choose a subject and try a short set. Check your answers as you go and review them at the end.")}
+      <details class="practice-settings" data-practice-settings open>
+      <summary><span>Practice settings</span><small data-set-summary>Choose a set</small></summary>
+      <form class="quiz-controls" data-practice-controls>
+        <div class="controls-grid">
+        <div class="field"><label for="practice-subject">Subject</label><select id="practice-subject" data-practice-subject><option value="">All subjects</option>{subjects}</select></div>
+        <div class="field"><label for="practice-topic">Topic</label><select id="practice-topic" data-practice-topic><option value="">All topics</option>{topics}</select></div>
+        <div class="field"><label for="practice-year">Year</label><select id="practice-year" data-practice-year><option value="">All years</option>{years}</select></div>
+        <div class="field"><label for="practice-paper">Paper</label><select id="practice-paper" data-practice-paper><option value="">All papers</option><option value="1">Paper 1 · Objective</option><option value="2">Paper 2 topics · MCQ revision</option></select></div>
+        <div class="field"><label for="practice-count">Set length</label><select id="practice-count" data-practice-count><option value="5">5 questions</option><option value="10" selected>10 questions</option><option value="0">All matching</option></select></div>
+        </div><div class="controls-actions"><button class="btn btn-primary" type="submit">Start practice <span aria-hidden="true">→</span></button>
+        <span class="small muted" data-practice-count-status aria-live="polite"></span></div>
+      </form></details>
+      <div data-quiz-runner><div class="empty-state"><span class="eyebrow">Study at your own pace</span><h2>Ready when you are</h2><p>Start a set above, or <a href="bece/index.html">browse subjects</a> first.</p></div></div>
+      <details class="practice-note"><summary>About these questions and scores</summary><p>Sets include past-paper questions and original revision items. Some items have a worked explanation; others show only the recorded answer. Paper 2 practice is multiple choice, not essay marking. Best scores stay in this browser. This material is not an official WAEC publication.</p></details>
+      </div></section>'''
 
 
 def simple(title: str, body: str) -> str:
@@ -429,13 +350,35 @@ def simple(title: str, body: str) -> str:
 def build() -> None:
     data = load_data()
     questions = json.loads((ROOT / "assets/data/questions.json").read_text())
-    (ROOT / "assets/questions.js").write_text(
-        "(function (root, factory) { const data = factory(); "
-        "if (typeof module !== 'undefined' && module.exports) module.exports = data; "
-        "else root.QUESTION_BANK = data; })"
-        "(typeof globalThis !== 'undefined' ? globalThis : this, function () { return "
-        + json.dumps(questions, ensure_ascii=False) + "; });\n"
-    )
+    def write_bank(filename: str, bank: list, compact: bool = False) -> None:
+        (ROOT / "assets" / filename).write_text(
+            "(function (root, factory) { const data = factory(); "
+            "if (typeof module !== 'undefined' && module.exports) module.exports = data; "
+            "else root.QUESTION_BANK = data; })"
+            "(typeof globalThis !== 'undefined' ? globalThis : this, function () { return "
+            + json.dumps(bank, ensure_ascii=False, separators=(",", ":") if compact else None) + "; });\n",
+            encoding="utf-8",
+        )
+
+    write_bank("questions.js", questions)
+    questions = [q for q in questions if not q.get("needsReview")]
+    # The home page only needs one year of daily prompts. Distribute them over
+    # topics and the available years without copying the full practice bank.
+    by_topic: dict = {}
+    ordered = sorted(questions, key=lambda q: (-(int(q["year"])), q["id"]))
+    for question in ordered:
+        by_topic.setdefault(question["topic"], []).append(question)
+    daily = []
+    offsets = range(max(map(len, by_topic.values()), default=0))
+    for offset in offsets:
+        for topic_bank in by_topic.values():
+            if offset < len(topic_bank):
+                daily.append(topic_bank[offset])
+                if len(daily) >= 366:
+                    break
+        if len(daily) >= 366:
+            break
+    write_bank("daily-questions.js", daily, compact=True)
     render("index.html", "Home", home(data, questions))
     render("bece/index.html", "BECE", bece_hub(data, questions), "bece")
     for s in data["subjects"]:
@@ -443,26 +386,31 @@ def build() -> None:
     render("bece/topics/index.html", "Topics", topics_index(data, questions), "topics")
     for t in data["topics"]:
         render(f'bece/topics/{t["slug"]}.html', t["name"], topic_page(t, data, questions), "topics")
+    practice_counts = {}
+    for q in questions:
+        if q["subject"] == "mathematics":
+            key = (q["year"], q["paper"])
+            practice_counts[key] = practice_counts.get(key, 0) + 1
     for y in data["years"]:
         for p in y["papers"]:
             prefix = "../../../"
             render(f'bece/papers/{y["year"]}/paper-{p["no"]}.html',
-                   f'{y["year"]} {p["label"]}', paper_page(y["year"], p, prefix), "bece")
+                   f'{y["year"]} {p["label"]}', paper_page(y["year"], p, prefix, practice_counts.get((y["year"], p["no"]), 0)), "bece")
 
     render("about.html", "About", simple("About Emmaus", '''
 <p class="lead">A student should be able to prepare with the papers, whether or not their school has copies or their family can buy a bookshop edition.</p>
 <p>We organise BECE Mathematics papers by year and topic, keep the marking schemes next to the questions, and make everything work on a phone with a little data. There is no payment and no signup needed to browse.</p>
 <div class="card"><h3>Honest limits</h3><p>We are not affiliated with WAEC or GES. Our papers are study copies, not official publications, and we cannot promise a grade.</p></div>'''), "about")
     render("contact.html", "Contact", simple("Contact", '''
-<p class="lead">Spotted a mistake in a paper, or want to suggest a topic? Tell us and we will fix it.</p>
-<div class="card"><h3>Demo contact details</h3><p class="small">Replace these placeholder details before publishing.</p><p>Email: <span class="mono">hello@example.org</span></p><p>Phone: <span class="mono">+233 00 000 0000</span></p></div>'''))
+<p class="lead">There is no contact form or published contact address on this site yet.</p>
+<p>If a teacher shared this site with you and you spot a mistake, tell them the subject, year and wording of the question.</p>'''))
     render("privacy.html", "Privacy", simple("Privacy policy", '''
-<p class="lead">This static demo collects nothing. There are no accounts, no analytics, no cookies and no network calls beyond loading these pages.</p>
-<p>All question papers are stored locally in the site folder. If you publish a version with accounts, you must add a real privacy policy covering name, phone, progress and device data before collecting any of it.</p>'''))
+<p class="lead">There are no accounts or analytics scripts. Your browser may save your display preference and best practice scores on this device. The site does not send those scores to a server.</p>
+<p>You can remove these preferences and scores by clearing this site’s data in your browser.</p>'''))
     render("terms.html", "Terms", simple("Terms of service", '''
 <p class="lead">Use the material here for your own study. Do not resell it, bulk-download it or republish it as your own.</p>
 <p>BECE questions originate with WAEC. These files are third-party study reproductions kept in a local archive. Publishing or redistributing them may require permission. Check rights before making this site public.</p>
-<p>Automated marking, if added later, is a study aid and not an official assessment.</p>'''))
+<p>Practice scores are a revision aid and not an official assessment.</p>'''))
     download_action = ('<span class="muted small">The archive stays local and is not published online.</span>'
                        if os.environ.get("EMMAUS_PUBLIC") else
                        '<a class="btn btn-primary btn-sm" href="papers/BECE_Mathematics_1990-2026_MERGED.pdf">Open merged PDF</a>')
@@ -470,20 +418,13 @@ def build() -> None:
 <p class="lead">The PDF archive lives in this project folder, so it can be opened offline once the site files are on your device.</p>
 <div class="card"><h3>BECE Mathematics archive</h3><p class="small">1990–2026, merged into one PDF, plus verified 2024 and 2025 papers.</p><div class="card-actions">{download_action}</div></div>
 <div class="notice" style="margin-top:18px">Once downloaded, the PDF opens without a connection.</div>'''))
-    render("leaderboard.html", "Leaderboard", simple("Leaderboard", '''
-<p class="lead">The table below is a demo. Your own best scores are saved on this device.</p>
-<div class="table-wrap"><table><thead><tr><th>Rank</th><th>Student</th><th>Points</th></tr></thead><tbody>
-<tr><td>1</td><td>Demo Learner A</td><td>815</td></tr><tr><td>2</td><td>Demo Learner B</td><td>380</td></tr><tr><td>3</td><td>Demo Learner C</td><td>343</td></tr>
-</tbody></table></div>
-<div style="margin-top:24px" data-local-bests><h2>Your best scores</h2><p class="muted">Loading scores saved on this device…</p></div>'''), "leaderboard")
-    render("sign-in.html", "Sign in", simple("Sign in", '''
-<p class="lead">Accounts are not enabled in this demo. The form only shows a notice.</p>
-<form class="card auth-card" data-demo-form>
-  <div class="field"><label for="phone">Phone number</label><input id="phone" name="phone" type="tel" placeholder="0XX XXX XXXX"></div>
-  <button class="btn btn-primary" type="submit">Continue</button>
-  <p class="small muted" style="margin-top:12px">Submitting shows a demo notice; nothing is sent anywhere.</p>
-</form>'''))
-    render("practice.html", "Practice", practice_page(data))
+    render("leaderboard.html", "My progress", simple("My progress", '''
+<p class="lead">See the best practice scores saved in this browser. Scores are not shared and will not follow you to another device.</p>
+<div class="card"><h2>Your best scores</h2><div data-local-bests><p class="muted">Loading scores saved on this device…</p></div></div>'''), "leaderboard")
+    render("sign-in.html", "No sign-in needed", simple("No sign-in needed", """
+<p class="lead">Practice is free and does not require an account or a phone number.</p>
+<div class="card-actions"><a class="btn btn-primary" href="practice.html">Start practising</a></div>"""))
+    render("practice.html", "Practice", practice_page(data), "practice")
     links = "".join(
         f'<a class="hidden" data-searchable href="bece/papers/{y["year"]}/paper-{p["no"]}.html" data-kind="paper">{y["year"]} Mathematics {esc(p["label"])}</a>'
         for y in data["years"] for p in y["papers"]
@@ -493,38 +434,23 @@ def build() -> None:
     ) + "".join(
         f'<a class="hidden" data-searchable href="bece/topics/{t["slug"]}.html" data-kind="topic">{esc(t["name"])} · {esc(t["subject"].replace("-", " "))}</a>'
         for t in data["topics"]
-    ) + "".join(
-        (lambda haystack: (
-          f'<a class="hidden" data-searchable="{esc(haystack)}" href="practice.html?subject={q["subject"]}&amp;year={q["year"]}&amp;topic={q["topic"]}" '
-          f'data-kind="practice question">'
-          f'{esc(q["subject"].replace("-", " "))} · {q["year"]} · {esc(q["topic"].replace("-", " "))} · {esc(q["prompt"])}</a>'
-        ))(" ".join([q["subject"].replace("-", " "), q["topic"].replace("-", " "), q["prompt"], *q["options"]]))
-        for q in questions
     )
-    render("search.html", "Search", f'''<section class="section"><div class="wrap">
-<h1>Search</h1><p class="lead" style="margin:10px 0">Search papers, topics and practice questions offline.</p>
-<form class="card" data-search-form><div class="field"><label for="q">Search past questions, topics and years</label><input id="q" data-search-input type="search" placeholder="e.g. 2025 or statistics"></div><button class="btn btn-primary btn-sm" type="submit">Search</button></form>
-{links}<div data-search-results style="margin-top:20px"><p class="muted">Type a year, topic or paper to search.</p></div>
-</div></section>''')
+    render("search.html", "Search", f'''<section class="section library-page search-page"><div class="wrap">
+{page_intro("Find study material", "Search past questions", "Enter a subject, topic, year or a few words from a question.")}
+<form class="search-form" data-search-form role="search">
+  <div class="field"><label class="sr-only" for="q">Search past questions</label><input id="q" name="q" data-search-input type="search" placeholder="Try: algebra 2022"></div><button class="btn btn-primary" type="submit">Search</button>
+</form>
+<div class="chips search-suggestions" aria-label="Example searches"><a href="?q=algebra">Algebra</a><a href="?q=english+2020">English 2020</a><a href="?q=ratio">Ratio</a></div>
+<noscript><p>Enable JavaScript to search, or <a href="bece/index.html">browse subjects</a>.</p></noscript>
+{links}<div data-search-results tabindex="-1"><div class="empty-state"><h2>What are you looking for?</h2><p>Search above or pick an example.</p></div></div>
+</div></section>''', "search")
     render("404.html", "Page not found", simple("Page not found", '''
-<p class="lead">That page is not in this offline copy. The past papers and practice questions are still here.</p>
+<p class="lead">We couldn’t find that page. You can still browse subjects or search for a question.</p>
 <div class="card-actions"><a class="btn btn-primary btn-sm" href="index.html">Go home</a><a class="btn btn-quiet btn-sm" href="bece/index.html">Browse BECE papers</a><a class="btn btn-quiet btn-sm" href="search.html">Search</a></div>'''))
-
-    # Local PDFs: one merged archive plus verified 2024/2025 papers.
-    pdfdir = ROOT / "papers"
-    pdfdir.mkdir(exist_ok=True)
-    merged = ARCHIVE / "BECE_Mathematics_1990-2026_MERGED.pdf"
-    if merged.exists() and not (pdfdir / merged.name).exists():
-        shutil.copy2(merged, pdfdir / merged.name)
-    for base in EXTRA:
-        for p in base.glob("*.pdf"):
-            dest = pdfdir / p.name
-            if not dest.exists():
-                shutil.copy2(p, dest)
 
     pages = list(ROOT.rglob("*.html"))
     print(f"papers.json: {len(data['years'])} years, {len(data['topics'])} topics")
-    print(f"generated {len(pages)} HTML pages")
+    print(f"generated {sum(page.name != 'base.html' for page in pages)} HTML pages")
 
 
 if __name__ == "__main__":
