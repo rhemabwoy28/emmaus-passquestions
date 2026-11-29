@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 435 87" width="435" height="87">
+<rect x="20" y="38" width="373" height="22" fill="none" stroke="#152f29" stroke-width="2.5"/>
+<path d="M51 38v22h31V38zm62 0v22h31V38z" fill="#152f29"/><path d="M269 38v22" stroke="#152f29" stroke-width="2.5"/>
+<g font-family="system-ui,sans-serif" font-size="16" fill="#152f29" text-anchor="middle"><text x="51" y="28">¾</text><text x="82" y="28">½</text><text x="113" y="28">¼</text><text x="144" y="28">0</text><text x="269" y="28">1</text><text x="393" y="28">2</text><text x="414" y="54">km</text></g>
+</svg>
