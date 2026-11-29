@@ -216,3 +216,8 @@ th,td {padding:9px 12px;border-bottom:1px solid var(--line)}
   .footer-grid {grid-template-columns:1fr 1fr}
   .footer-grid>div:first-child {grid-column:1/-1}
 }
+
+.question-figure {margin:12px 0 16px; text-align:center; padding:12px; border-radius:12px; background:#fff; border:1px solid #bbc7be}
+.question-figure img {max-width:100%; height:auto; vertical-align:middle}
+
+.question-math {display:inline math;white-space:nowrap}

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 450 110" width="450" height="110">
+<g fill="none" stroke="#152f29" stroke-width="2.6">
+<path d="M20 65H415m0 0-13-6m13 6-13 6M80 33H363m0 0-13-6m13 6-13 6M33 56v18m47-18v18m47-18v18m47-18v18m47-18v18m47-18v18m47-18v18m47-18v18"/>
+<circle cx="80" cy="33" r="5" fill="#fff"/></g>
+<g font-family="system-ui,sans-serif" font-size="15" fill="#152f29" text-anchor="middle">
+<text x="33" y="96">−4</text><text x="80" y="96">−3</text><text x="127" y="96">−2</text><text x="174" y="96">−1</text><text x="221" y="96">0</text><text x="268" y="96">1</text><text x="315" y="96">2</text><text x="362" y="96">3</text><text x="431" y="70">x</text></g>
+</svg>

@@ -94,7 +94,15 @@ def run():
                 page.get_by_role("button", name="Try again").click()
                 assert page.locator("#practice-year").input_value() == "1991"
 
-                open_page("practice.html?question=sstp-2013-18")
+                open_page("practice.html?question=m-equa-2000-01")
+                assert page.locator(".question-figure img").is_visible()
+                assert page.locator(".question-figure img").evaluate("(img) => img.complete && img.naturalWidth > 0")
+                assert page.locator('[data-practice-option="4"] .letter').inner_text() == "E"
+                page.locator('[data-practice-option="3"]').click()
+                page.get_by_role("button", name="See results").click()
+                page.locator(".review-item summary").first.click()
+                assert page.locator(".question-figure img").is_visible()
+                open_page("practice.html?question=m-alge-1991-01")
                 assert page.get_by_text("This question is unavailable.", exact=False).is_visible()
                 open_page("practice.html?year=2002&subject=mathematics&paper=1")
                 assert page.get_by_text("No questions match those filters.", exact=False).is_visible()

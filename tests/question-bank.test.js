@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const bank = require('../assets/questions.js');
 const papers = require('../assets/data/papers.json');
 
@@ -14,8 +16,8 @@ test('every question is well formed', () => {
     assert.ok(!ids.has(q.id), `duplicate id ${q.id}`);
     ids.add(q.id);
     assert.ok(q.prompt && q.prompt.length > 10, `${q.id} needs a prompt`);
-    assert.equal(q.options.length, 4, `${q.id} needs four options`);
-    assert.ok(Number.isInteger(q.answerIndex) && q.answerIndex >= 0 && q.answerIndex <= 3,
+    assert.ok([4,5].includes(q.options.length), `${q.id} needs four or five options`);
+    assert.ok(Number.isInteger(q.answerIndex) && q.answerIndex >= 0 && q.answerIndex < q.options.length,
       `${q.id} needs an answerIndex between 0 and 3`);
     assert.ok(q.explanation && q.explanation.length > 10, `${q.id} needs an explanation`);
   }
@@ -74,4 +76,24 @@ test('the lightweight daily bank contains real, usable questions and covers the 
   assert.equal(new Set(daily.map(question => question.id)).size, daily.length);
   assert.deepEqual(new Set(daily.map(question => question.topic)), new Set(full.map(question => question.topic)));
   for (const question of daily) assert.deepEqual(question, byId.get(question.id));
+});
+
+test('redrawn question figures have a local asset and a neutral description', () => {
+  const illustrated = bank.filter(q => q.figure);
+  assert.ok(illustrated.length >= 13);
+  for (const q of illustrated) {
+    assert.match(q.figure.file, /^[a-z0-9-]+\.svg$/);
+    assert.ok(q.figure.alt.length >= 20, q.id);
+    const asset = fs.readFileSync(path.resolve(__dirname, '../assets/figures', q.figure.file), 'utf8');
+    assert.match(asset, /^<svg\b/);
+    assert.doesNotMatch(asset, /<script|<foreignObject|https?:[^/]/i);
+  }
+});
+
+test('playable choices are non-empty and not duplicates', () => {
+  for (const q of bank.filter(q => !q.needsReview)) {
+    const items = q.options.map(option => option.trim());
+    assert.ok(items.every(Boolean), q.id);
+    assert.equal(new Set(items).size, items.length, q.id);
+  }
 });

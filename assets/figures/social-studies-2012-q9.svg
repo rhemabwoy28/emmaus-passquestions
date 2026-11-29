@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 202 105" width="202" height="105">
+<g fill="none" stroke="#152f29" stroke-width="2.4" stroke-linecap="round">
+<path id="reeds" d="M38 72h29M45 71Q41 54 29 43m21 28Q45 48 35 39m20 33Q53 55 46 39m10 33V40m2 32Q61 52 67 39m-6 32Q66 53 77 41m-12 31Q72 55 83 47"/>
+<use href="#reeds" x="79"/>
+</g></svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 220" width="400" height="220">
+<rect x="23" y="24" width="282" height="173" fill="none" stroke="#152f29" stroke-width="2.6"/>
+<g fill="#152f29"><circle cx="132" cy="45" r="5"/><circle cx="48" cy="80" r="5"/><circle cx="212" cy="97" r="5"/><circle cx="132" cy="150" r="5"/><circle cx="88" cy="174" r="5"/></g>
+<path d="M350 172V49m0 0-10 14m10-14 10 14m-24 53h28" fill="none" stroke="#152f29" stroke-width="2.6"/>
+<g font-family="system-ui,sans-serif" font-size="17" fill="#152f29">
+<text x="142" y="51">Miva</text><text x="58" y="86">Aposa</text><text x="222" y="103">Soka</text><text x="142" y="156">Kutu</text><text x="98" y="180">Kofa</text><text x="344" y="40">N</text></g>
+</svg>
