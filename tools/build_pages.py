@@ -4,6 +4,7 @@ from __future__ import annotations
 import json, os, re, sys
 from pathlib import Path
 from urllib.parse import quote
+from archive_index import archive_index
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = (ROOT / "templates/base.html").read_text()
@@ -250,13 +251,13 @@ def home(data: dict, questions: list) -> str:
       <p class="lead">Try today’s warm-up, then open a full practice set if you want to keep going.</p></div>{qotd(data)}
     </div></section>
     <section class="section"><div class="wrap"><div class="route-grid">
-      <a class="route-card" href="bece/index.html#papers"><span class="eyebrow">Maths archive</span><h2>Find a past paper</h2><p>Browse Mathematics papers by year and see which sets you can practise online.</p><span class="entry-arrow" aria-hidden="true">→</span></a>
+      <a class="route-card" href="bece/archive.html"><span class="eyebrow">1990–2026 archive</span><h2>Find a past paper</h2><p>Browse by subject and year. See linked originals and online practice separately.</p><span class="entry-arrow" aria-hidden="true">→</span></a>
       <a class="route-card" href="search.html"><span class="eyebrow">Look it up</span><h2>Search questions</h2><p>Enter a year, topic or words from a question to go straight to it.</p><span class="entry-arrow" aria-hidden="true">→</span></a>
     </div></div></section>'''
 
 
 def bece_hub(data: dict, questions: list) -> str:
-    intro = page_intro("Revision library", "BECE subjects &amp; papers", "Choose a subject to browse its topics, or find a Mathematics past paper by year.", '<a class="btn btn-outline" href="#papers">Jump to Mathematics papers ↓</a>')
+    intro = page_intro("Revision library", "BECE subjects &amp; papers", "Choose a subject to browse its topics, or use the paper archive to browse by subject and year.", '<a class="btn btn-outline" href="archive.html">All subjects · paper archive →</a>')
     return f'''<section class="section library-page"><div class="wrap">{intro}
       <h2>Subjects</h2><div class="subject-grid">{subject_cards(data, questions, "")}</div>
       <div id="papers" class="page-block"><div class="eyebrow">Mathematics archive</div>
@@ -409,6 +410,7 @@ def build() -> None:
     write_bank("daily-questions.js", daily, compact=True)
     render("index.html", "Home", home(data, questions))
     render("bece/index.html", "BECE", bece_hub(data, questions), "bece")
+    render("bece/archive.html", "BECE paper archive 1990–2026", archive_index(ROOT, questions), "bece")
     for s in data["subjects"]:
         render(f'bece/{s["slug"]}.html', f'BECE {s["name"]}', subject_page(s, data, questions), "bece")
     render("bece/topics/index.html", "Topics", topics_index(data, questions), "topics")
