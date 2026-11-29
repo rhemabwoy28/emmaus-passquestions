@@ -3,6 +3,14 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const esc = s => String(s).replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const mathText = (q, text) => q.subject === 'mathematics' && window.MathNotation ? MathNotation.render(text) : esc(text);
+  const isPastPaper = q => /^(?:m-|engp-|sstp-|n(?:sci|rme|sst|ict|eng|home|ghc|bdt|fre)-)/.test(q.id);
+  const questionOrigin = q => isPastPaper(q) ? `Past-paper collection · ${q.year}` : 'Original revision item';
+  const figureMarkup = q => {
+    const figure = q.figure;
+    if (!figure || !/^[a-z0-9-]+\.svg$/.test(figure.file) || typeof figure.alt !== 'string') return '';
+    return `<figure class="question-figure"><img src="assets/figures/${figure.file}" alt="${esc(figure.alt)}"></figure>`;
+  };
 
   /* Theme: pre-paint script in <head> applies the stored class; this keeps UI in sync. */
   const syncThemeButton = () => {
@@ -50,15 +58,16 @@
       const q = QuizCore.dailyQuestion(QUESTION_BANK);
       if (q) {
         const text = $('.q-text', quiz);
-        if (text) text.textContent = q.prompt;
+        if (text) text.innerHTML = mathText(q, q.prompt);
+        if (text && q.figure) text.insertAdjacentHTML('afterend', figureMarkup(q));
         const optionsBox = $('.options', quiz);
         if (optionsBox) optionsBox.innerHTML = q.options.map((option, i) =>
           `<button class="option" type="button" data-correct="${QuizCore.scoreAnswer(q, i)}">`
-          + `<span class="letter">${'ABCD'[i]}</span><span>${esc(option)}</span></button>`).join('');
+          + `<span class="letter">${String.fromCharCode(65 + i)}</span><span>${mathText(q, option)}</span></button>`).join('');
         const explanation = $('[data-explanation]', quiz);
-        if (explanation) explanation.innerHTML = `<strong>Explanation:</strong> ${esc(q.explanation)}`;
+        if (explanation) explanation.innerHTML = `<strong>Explanation:</strong> ${mathText(q, q.explanation)}`;
         const meta = $('.q-head .muted', quiz);
-        if (meta) meta.textContent = `${q.subject.replace(/-/g, ' ')} · ${q.year} · new question daily`;
+        if (meta) meta.textContent = `${q.subject.replace(/-/g, ' ')} · ${questionOrigin(q)}`;
         const practise = $('[data-qotd-practice]', quiz);
         if (practise) {
           practise.href = 'practice.html?' + new URLSearchParams({ subject: q.subject, year: q.year, paper: q.paper });
@@ -285,13 +294,14 @@
       const q = state.questions[state.index];
       const pct = Math.round((state.index / state.questions.length) * 100);
       const opts = q.options.map((text, i) =>
-        `<button class="option" type="button" data-practice-option="${i}"><span class="letter">${'ABCD'[i]}</span><span>${esc(text)}</span></button>`
+        `<button class="option" type="button" data-practice-option="${i}"><span class="letter">${String.fromCharCode(65 + i)}</span><span>${mathText(q, text)}</span></button>`
       ).join('');
       runner.innerHTML = `
 <div class="quiz-shell" data-quiz-shell>
-  <div class="quiz-topline"><strong>Question ${state.index + 1} of ${state.questions.length}</strong><span>${esc(selectText('subject', q.subject))} · ${esc(q.year)}</span></div>
+  <div class="quiz-topline"><strong>Question ${state.index + 1} of ${state.questions.length}</strong><span>${esc(selectText('subject', q.subject))} · ${esc(questionOrigin(q))}</span></div>
   <div class="progress" role="progressbar" aria-label="Quiz progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>
-  <h1 class="quiz-question" tabindex="-1">${esc(q.prompt)}</h1>
+  <h1 class="quiz-question" tabindex="-1">${mathText(q, q.prompt)}</h1>
+  ${figureMarkup(q)}
   <p class="small option-instruction">${esc(selectText('topic', q.topic))} · Choose one answer.</p>
   <div class="options">${opts}</div>
   <div class="verdict hidden" data-practice-verdict></div>
@@ -329,7 +339,7 @@
       verdict.classList.add(right ? 'correct' : 'wrong');
       verdict.classList.remove('hidden');
       const box = $('[data-practice-explanation]', runner);
-      box.innerHTML = `<strong>Explanation:</strong> ${esc(q.explanation)}`;
+      box.innerHTML = `<strong>Explanation:</strong> ${mathText(q, q.explanation)}`;
       box.classList.remove('hidden');
       const next = $('[data-practice-next]', runner);
       next.classList.remove('hidden');
@@ -354,11 +364,11 @@
       }
       const review = state.questions.map((q, i) => {
         const d = result.details[i];
-        const correctText = esc(q.options[q.answerIndex]);
+        const correctText = mathText(q, q.options[q.answerIndex]);
         const selectedText = d.chosen;
-        const picked = Number.isInteger(selectedText) ? esc(q.options[selectedText]) : 'No answer';
-        return `<details class="review-item"><summary><span class="badge ${d.correct ? 'ok' : 'no'}">${d.correct ? 'Correct' : 'Incorrect'}</span><span>${i + 1}. ${esc(q.prompt)}</span></summary>
-          <p><strong>Your answer:</strong> ${picked}</p><p><strong>Correct answer:</strong> ${correctText}</p><p>${esc(q.explanation)}</p></details>`;
+        const picked = Number.isInteger(selectedText) ? mathText(q, q.options[selectedText]) : 'No answer';
+        return `<details class="review-item"><summary><span class="badge ${d.correct ? 'ok' : 'no'}">${d.correct ? 'Correct' : 'Incorrect'}</span><span>${i + 1}. ${mathText(q, q.prompt)}</span></summary>
+          ${figureMarkup(q)}<p><strong>Your answer:</strong> ${picked}</p><p><strong>Correct answer:</strong> ${correctText}</p><p>${mathText(q, q.explanation)}</p></details>`;
       }).join('');
       runner.innerHTML = `<div class="quiz-shell" data-quiz-shell>
         <div class="result-box"><span class="eyebrow">Set complete</span><h1 tabindex="-1" data-results-heading>${result.percentage}%</h1><span>${result.correct} of ${result.total} correct</span><p class="small muted" style="margin-top:8px">${state.exact ? 'Individual question · not saved to your bests' : saved ? `Best on this device: ${best}%` : 'Best score could not be saved on this device.'}</p></div>

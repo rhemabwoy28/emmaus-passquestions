@@ -135,6 +135,7 @@ def render(rel: str, title: str, content: str, active: str = "") -> None:
     if rel in {"index.html", "practice.html", "search.html"}:
         bank_script = "daily-questions.js" if rel == "index.html" else "questions.js"
         quiz_scripts = (f'  <script src="{prefix}assets/quiz-core.js" defer></script>\n'
+                        f'  <script src="{prefix}assets/math-notation.js" defer></script>\n'
                         f'  <script src="{prefix}assets/{bank_script}" defer></script>\n')
     base = ""
     if rel == "404.html" and os.environ.get("EMMAUS_PUBLIC"):
@@ -311,10 +312,30 @@ def paper_page(year: int, paper: dict, prefix: str, practice_count: int) -> str:
     link = f'{prefix}papers/{quote(file or "BECE_Mathematics_1990-2026_MERGED.pdf")}'
     archive_copy = "The archived PDF is not published on this version of the site." if online else "The archived PDF opens in a new tab." if file else "This opens the merged Mathematics PDF, not a separate file for this year."
     archive_action = "" if online else f'<a class="btn btn-outline" href="{link}" target="_blank" rel="noopener">Open {"PDF" if file else "merged PDF"} ↗</a>'
+    extra = ""
+    if year == 2026:
+        scan = "https://ghanaeducation.org/wp-content/uploads/2026/05/BECE-2026-MATHEMATICS-QUESTIONS.pdf"
+        if paper["no"] == 1:
+            archive_copy = "This external scan includes objective questions 1–40. It is separate from the online revision set."
+            archive_action = f'<a class="btn btn-outline" href="{scan}#page=4" target="_blank" rel="noopener noreferrer">Open Paper 1 scan ↗</a>'
+            # The key is worked independently, in the order printed in this scan.
+            letters = "CACCA" "BDCCB" "DADBC" "CBCAA" "AAADB" "DDCAC" "CDAAA" "CAACA"
+            if len(letters) != 40:
+                raise ValueError("The 2026 objective answer check must contain 40 answers.")
+            groups = "".join("<p><strong>" + str(i+1) + "–" + str(i+10) + ":</strong> "
+                + " · ".join(f"{j+1} {letters[j]}" for j in range(i, i+10)) + "</p>" for i in range(0,40,10))
+            extra = '<details class="card page-block"><summary>Check Paper 1 answers</summary><p>The answers below were worked independently for the linked scan. They are not a WAEC marking scheme.</p>' + groups + '</details>'
+        else:
+            scheme = "https://ghanaeducation.org/wp-content/uploads/2026/05/2026-BECE-MATHEMATICS-MARKING-SCHEME.pdf"
+            archive_copy = "The external booklet includes the written paper, with a separate marking-scheme scan for Paper 2 only."
+            archive_action = f'<a class="btn btn-outline" href="{scan}#page=2" target="_blank" rel="noopener noreferrer">Open Paper 2 scan ↗</a><a class="btn btn-outline" href="{scheme}" target="_blank" rel="noopener noreferrer">Open Paper 2 marking scheme ↗</a>'
     if practice_count:
         paper_no = paper["no"]
         label = "Practise this paper" if paper_no == 1 else "Practise related topics (MCQs)"
         subtitle = f"{practice_count} questions in the online set." if paper_no == 1 else f"{practice_count} multiple-choice revision questions. This does not mark written answers."
+        if year == 2026:
+            label = "Practise 2026 revision items"
+            subtitle = f"{practice_count} original revision items. The scanned exam is linked separately; these questions are not from that paper."
         practice_link = f'<a class="btn btn-primary" href="{prefix}practice.html?subject=mathematics&amp;year={year}&amp;paper={paper_no}">{label} →</a>'
     else:
         subtitle = "There is no online question set for this paper yet."
@@ -324,7 +345,7 @@ def paper_page(year: int, paper: dict, prefix: str, practice_count: int) -> str:
     return f'''<section class="section library-page"><div class="wrap">{intro}<div class="route-grid">
       <div class="card"><div class="eyebrow">01 · Interactive</div><h2>Practise online</h2><p>{subtitle}</p><div class="card-actions">{practice_link}</div></div>
       <div class="card"><div class="eyebrow">02 · Reference</div><h2>Archived paper</h2><p>{archive_copy}</p><div class="card-actions">{archive_action}<a class="text-action" href="{prefix}bece/mathematics.html#papers">All years →</a></div></div>
-      </div>{rights}</div></section>'''
+      </div>{extra}{rights}</div></section>'''
 
 
 def practice_page(data: dict) -> str:
@@ -346,7 +367,7 @@ def practice_page(data: dict) -> str:
         <span class="small muted" data-practice-count-status aria-live="polite"></span></div>
       </form></details>
       <div data-quiz-runner><div class="empty-state"><span class="eyebrow">Study at your own pace</span><h2>Ready when you are</h2><p>Start a set above, or <a href="bece/index.html">browse subjects</a> first.</p></div></div>
-      <details class="practice-note"><summary>About these questions and scores</summary><p>Sets include past-paper questions and original revision items. Some items have a worked explanation; others show only the recorded answer. Paper 2 practice is multiple choice, not essay marking. Best scores stay in this browser. This material is not an official WAEC publication.</p></details>
+      <details class="practice-note"><summary>About these questions and scores</summary><p>Sets include past-paper questions and original revision items. The 2026 Mathematics items are original revision, not a verified 2026 past paper. Some items have a worked explanation; others show only the recorded answer. Paper 2 practice is multiple choice, not essay marking. Best scores stay in this browser. This material is not an official WAEC publication.</p></details>
       </div></section>'''
 
 

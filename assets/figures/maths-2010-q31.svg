@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 180" width="300" height="180">
+<path d="M63 31V146H244Z M63 133H76V146" fill="none" stroke="#152f29" stroke-width="2.6" stroke-linejoin="round"/>
+<g font-family="system-ui,sans-serif" font-size="17" fill="#152f29">
+<text x="57" y="24">X</text><text x="47" y="164">Y</text><text x="248" y="163">Z</text>
+<text x="46" y="94" font-style="italic">z</text><text x="147" y="168" font-style="italic">x</text><text x="159" y="86" font-style="italic">y</text></g>
+</svg>
