@@ -232,6 +232,13 @@ def home(data: dict, questions: list) -> str:
         <circle cx="27" cy="33" r="13" fill="#183D34"/><path d="m21 33 4 4 8-9" stroke="#F9E7B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
         <text x="47" y="31" fill="#223C31" font-family="system-ui" font-size="11" font-weight="800">READY TO</text><text x="47" y="46" fill="#223C31" font-family="system-ui" font-size="11" font-weight="800">PRACTISE</text></g>
       </svg></div></div></section>
+    <section class="section" id="school-assessments" aria-labelledby="assessments-title"><div class="wrap">
+      <div class="card"><div class="eyebrow">For Emmaus classes</div><h2 id="assessments-title">Timed school assessments</h2>
+        <p class="muted">Regular practice is still open to everyone. For a teacher-set assessment, enter the private code your teacher gave you.</p>
+        <div class="card-actions"><a class="btn btn-primary" href="https://emmaus-pastquestions-assessments.rhema28bwoy.workers.dev/timed-assignment#pupil" rel="noreferrer">Enter pupil code</a>
+        <a class="btn btn-outline" href="https://emmaus-pastquestions-assessments.rhema28bwoy.workers.dev/" rel="noreferrer">Staff sign-in</a></div>
+      </div>
+    </div></section>
     <section class="section" id="subjects"><div class="wrap">
       <div class="section-heading"><div><div class="eyebrow">Find your next lesson</div><h2>Choose a subject</h2></div>
       <a class="text-action" href="bece/topics/index.html">Browse all topics <span aria-hidden="true">→</span></a></div>
